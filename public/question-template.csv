@@ -1,0 +1,13 @@
+type,prompt,option_a,option_b,option_c,option_d,correct,language,code,starter_code,tests,pairs,points
+MCQ,"Which of these is an input device?",Monitor,Keyboard,Printer,Speaker,B,,,,,,1
+MATCHING,"Match each term to its definition",,,,,,,,,,"CPU::Processes instructions||RAM::Temporary working memory||ROM::Permanent startup memory",3
+ESSAY,"Explain the difference between RAM and ROM in 3 to 4 sentences.",,,,,,,,,,,5
+FIND_ERROR,"What is the error in this code?",Missing colon after the if condition,Wrong variable name,Indentation is wrong,There is no error,A,python,"x = 5
+if x > 3
+    print(x)",,,,2
+GUESS_OUTPUT,"What does this code print?",3,5,8,An error,B,javascript,"console.log(2 + 3);",,,,2
+WRITE_CODE,"Write a function add(a, b) that returns the sum of a and b.",,,,,,python,,"def add(a, b):
+    pass","print(add(2, 3)) => 5;;print(add(-1, 1)) => 0;;print(add(10, 5)) => 15",,5
+WRITE_CODE,"Read two whole numbers with input() and print their sum.",,,,,,python,,"a = int(input())
+b = int(input())
+","<<< 3|4 => 7;;<<< 10|-2 => 8",,4

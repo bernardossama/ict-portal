@@ -1,0 +1,171 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  TEACHER
+  STUDENT
+}
+
+enum Kind {
+  PRACTICE
+  TEST
+}
+
+enum QType {
+  MCQ
+  MATCHING
+  ESSAY
+  WRITE_CODE
+  FIND_ERROR
+  GUESS_OUTPUT
+}
+
+model User {
+  id            String       @id @default(cuid())
+  name          String?
+  email         String?      @unique
+  emailVerified DateTime?
+  image         String?
+  username      String?      @unique
+  role          Role?
+  accounts      Account[]
+  sessions      Session[]
+  groupsTaught  Group[]      @relation("Teacher")
+  materialsOwned    Material[]
+  assessmentsOwned  Assessment[] @relation("AssessmentOwner")
+  memberships   Membership[]
+  submissions   Submission[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Group {
+  id          String       @id @default(cuid())
+  name        String
+  code        String       @unique
+  teacherId   String
+  teacher     User         @relation("Teacher", fields: [teacherId], references: [id], onDelete: Cascade)
+  createdAt   DateTime     @default(now())
+  members     Membership[]
+  materials   MaterialGroup[]
+  assessments Assessment[]
+}
+
+model Membership {
+  id       String   @id @default(cuid())
+  userId   String
+  groupId  String
+  joinedAt DateTime @default(now())
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group    Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, groupId])
+}
+
+// Materials belong to the teacher (the "Library") and can be linked to any number of groups.
+model Material {
+  id        String          @id @default(cuid())
+  ownerId   String
+  title     String
+  url       String
+  createdAt DateTime        @default(now())
+  owner     User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  groups    MaterialGroup[]
+}
+
+model MaterialGroup {
+  id         String   @id @default(cuid())
+  materialId String
+  groupId    String
+  assignedAt DateTime @default(now())
+  material   Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  group      Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([materialId, groupId])
+}
+
+// A practice set and an exam are the same thing with a different "kind".
+// groupId = null means it lives in the teacher's Library (a template, not visible to students).
+// Assigning it to a group makes an independent copy with its own dates and attempts.
+model Assessment {
+  id          String       @id @default(cuid())
+  ownerId     String
+  groupId     String?
+  kind        Kind
+  title       String
+  releaseAt   DateTime
+  deadlineAt  DateTime
+  maxAttempts Int          @default(1)
+  createdAt   DateTime     @default(now())
+  owner       User         @relation("AssessmentOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  group       Group?       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  questions   Question[]
+  submissions Submission[]
+}
+
+model Question {
+  id           String     @id @default(cuid())
+  assessmentId String
+  type         QType
+  prompt       String
+  data         Json
+  points       Int        @default(1)
+  position     Int
+  assessment   Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+}
+
+model Submission {
+  id           String     @id @default(cuid())
+  assessmentId String
+  userId       String
+  attempt      Int        @default(1)
+  answers      Json
+  scores       Json
+  score        Float
+  maxScore     Float
+  pending      Boolean    @default(false)
+  submittedAt  DateTime   @default(now())
+  assessment   Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([assessmentId, userId, attempt])
+}
