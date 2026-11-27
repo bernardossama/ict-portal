@@ -1,11 +1,12 @@
 import { redirect } from "next/navigation";
 import { auth, signIn } from "@/auth";
+import Brand from "@/components/Brand";
 
 export default async function Login() {
   if ((await auth())?.user) redirect("/");
   return (
     <div className="mx-auto mt-16 max-w-sm space-y-4 px-4 text-center">
-      <div className="text-lg font-bold text-accent-dark">ICT Portal</div>
+      <Brand size="lg" centered />
       <h1 className="text-2xl font-bold">Sign in</h1>
       <p className="text-slate-600">Use your Google account. New here? You'll choose teacher or student on the next step.</p>
       <form

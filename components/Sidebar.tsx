@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BookOpen, ClipboardList, GraduationCap, LayoutDashboard, Library, LogOut, Menu, Settings, Users, UsersRound, X } from "lucide-react";
+import Brand from "./Brand";
 
 const ICONS = {
   dashboard: LayoutDashboard,
@@ -27,8 +28,8 @@ function NavContent({ items, name, handle, role, signOutAction }: { items: NavIt
   return (
     <div className="flex h-full flex-col">
       <div className="px-5 py-5">
-        <div className="text-lg font-bold text-accent-dark">ICT Portal</div>
-        <div className="text-xs uppercase tracking-wide text-slate-500">{role}</div>
+        <Brand />
+        <div className="mt-0.5 text-xs uppercase tracking-wide text-slate-500">{role}</div>
       </div>
       <nav className="flex-1 space-y-1 px-3" aria-label="Main">
         {items.map((it) => {
@@ -92,7 +93,7 @@ export default function Sidebar(props: { items: NavItem[]; name: string; handle:
 
       {/* Mobile top bar + slide-over menu */}
       <div className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 md:hidden">
-        <span className="text-lg font-bold text-accent-dark">ICT Portal</span>
+        <Brand size="sm" />
         <button type="button" className="rounded-md p-2 hover:bg-slate-100" aria-label="Open menu" aria-expanded={open} aria-controls="mobile-nav" onClick={() => setOpen(true)}>
           <Menu size={24} />
         </button>
