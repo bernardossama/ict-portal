@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { assignAssessments } from "@/app/actions";
 import { toLocalInput } from "@/lib/dates";
 
-type Opt = { id: string; label: string };
+type Opt = { id: string; label: string; assigned?: boolean };
 
 // Copies library practice sets/exams into groups with their own dates and attempts.
 // Give `templates` to let the teacher pick items, or `fixedTemplateIds` when the item is already known;
@@ -28,6 +28,10 @@ export default function AssignForm({
   const [msg, setMsg] = useState<{ ok?: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const allTemplatesAssigned = Boolean(templates && templates.length > 0 && templates.every((t) => t.assigned));
+  const allGroupsAssigned = Boolean(groups && groups.length > 0 && groups.every((g) => g.assigned));
+  const allAssigned = allTemplatesAssigned || allGroupsAssigned;
+
   useEffect(() => {
     const now = new Date();
     setOpens(toLocalInput(now));
@@ -36,7 +40,8 @@ export default function AssignForm({
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
+    const form = e.currentTarget;
+    const fd = new FormData(form);
     fd.set("releaseAt", new Date(String(fd.get("releaseLocal"))).toISOString());
     fd.set("deadlineAt", new Date(String(fd.get("deadlineLocal"))).toISOString());
     setSaving(true);
@@ -44,7 +49,12 @@ export default function AssignForm({
     const r = await assignAssessments(fd);
     setSaving(false);
     if (r.error) return setMsg({ text: r.error });
-    setMsg({ ok: true, text: `Added ${r.created} ${r.created === 1 ? "item" : "items"}` });
+    for (const el of form.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked')) {
+      el.checked = false;
+    }
+    const baseText = `Added ${r.created} ${r.created === 1 ? "item" : "items"}`;
+    const text = r.skipped ? `${baseText} (${r.skipped} already assigned, skipped)` : baseText;
+    setMsg({ ok: true, text });
     router.refresh();
   }
 
@@ -53,8 +63,10 @@ export default function AssignForm({
       <legend className="text-sm font-medium">{label}</legend>
       <div className="max-h-44 space-y-1 overflow-y-auto rounded-md border border-slate-200 p-2">
         {opts.map((o) => (
-          <label key={o.id} className="flex items-center gap-2 text-sm">
-            <input type="checkbox" name={name} value={o.id} /> {o.label}
+          <label key={o.id} className={`flex items-center gap-2 text-sm ${o.assigned ? "text-slate-400" : ""}`}>
+            <input type="checkbox" name={name} value={o.id} disabled={o.assigned} />
+            <span>{o.label}</span>
+            {o.assigned && <span className="badge text-xs">Already assigned</span>}
           </label>
         ))}
       </div>
@@ -67,6 +79,11 @@ export default function AssignForm({
       {fixedGroupIds?.map((id) => <input key={id} type="hidden" name="groupIds" value={id} />)}
       {templates && list("templateIds", "Choose from your library", templates)}
       {groups && list("groupIds", "Assign to groups", groups)}
+      {allAssigned && (
+        <p className="text-sm text-slate-600">
+          {allTemplatesAssigned ? "Everything in your library is already assigned to this group." : "Already assigned to all groups."}
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="text-sm">
           Opens
@@ -82,7 +99,7 @@ export default function AssignForm({
         </label>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <button className="btn" disabled={saving}>
+        <button className="btn" disabled={saving || allAssigned}>
           {saving ? "Adding…" : submitLabel}
         </button>
         {msg && (

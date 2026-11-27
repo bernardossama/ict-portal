@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { deleteAssessment, deleteQuestion, updateMaxAttempts } from "@/app/actions";
+import AssignedGroups from "@/components/AssignedGroups";
 import AssignForm from "@/components/AssignForm";
 import ConfirmButton from "@/components/ConfirmButton";
 import ImportCsv from "@/components/ImportCsv";
 import LocalTime from "@/components/LocalTime";
 import QuestionForm from "@/components/QuestionForm";
+import { assignedGroupsForTemplate } from "@/lib/assessments";
 import { prisma } from "@/lib/prisma";
 import { LABELS, sectionOf, type QType } from "@/lib/questions";
 import { requireUser } from "@/lib/session";
@@ -25,28 +27,49 @@ export default async function AssessmentAdmin({ params }: { params: { id: string
   const total = a.questions.reduce((s, q) => s + q.points, 0);
   const noun = a.kind === "TEST" ? "exam" : "practice set";
   const tab = a.kind === "TEST" ? "exams" : "practice";
-  const groups = isLibrary ? await prisma.group.findMany({ where: { teacherId: user.id }, orderBy: { name: "asc" }, select: { id: true, name: true } }) : [];
+  const [groups, groupCopies] = isLibrary
+    ? await Promise.all([
+        prisma.group.findMany({ where: { teacherId: user.id }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+        prisma.assessment.findMany({
+          where: { ownerId: user.id, groupId: { not: null }, kind: a.kind },
+          select: { id: true, groupId: true, templateId: true, kind: true, title: true },
+        }),
+      ])
+    : [[], []];
+  const assigned = isLibrary ? assignedGroupsForTemplate(a, groups, groupCopies) : [];
+  const assignedIds = new Set(assigned.map((g) => g.groupId));
 
   return (
     <div className="space-y-8">
-      <div>
-        {a.group ? (
-          <Link href={`/teacher/groups/${a.group.id}?tab=${tab}`} className="text-sm text-accent underline">{a.group.name}</Link>
-        ) : (
-          <Link href={`/teacher/library?tab=${tab}`} className="text-sm text-accent underline">Library</Link>
-        )}
-        <h1 className="mt-1 text-2xl font-bold">
-          {a.title} <span className="badge align-middle">{a.kind === "TEST" ? "Exam" : "Practice set"}</span>
-          {isLibrary && <span className="badge ml-2 align-middle">Library</span>}
-        </h1>
-        <p className="text-sm text-slate-600">
-          {a.group && (
-            <>
-              Opens <LocalTime iso={a.releaseAt.toISOString()} />, due <LocalTime iso={a.deadlineAt.toISOString()} />.{" "}
-            </>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          {a.group ? (
+            <Link href={`/teacher/groups/${a.group.id}?tab=${tab}`} className="text-sm text-accent underline">{a.group.name}</Link>
+          ) : (
+            <Link href={`/teacher/library?tab=${tab}`} className="text-sm text-accent underline">Library</Link>
           )}
-          {a.questions.length} questions, {total} points. Each student sees the questions in their own random order.
-        </p>
+          <h1 className="mt-1 text-2xl font-bold">
+            {a.title} <span className="badge align-middle">{a.kind === "TEST" ? "Exam" : "Practice set"}</span>
+            {isLibrary && <span className="badge ml-2 align-middle">Library</span>}
+          </h1>
+          <p className="text-sm text-slate-600">
+            {a.group && (
+              <>
+                Opens <LocalTime iso={a.releaseAt.toISOString()} />, due <LocalTime iso={a.deadlineAt.toISOString()} />.{" "}
+              </>
+            )}
+            {a.questions.length} questions, {total} points. Each student sees the questions in their own random order.
+          </p>
+        </div>
+        {a.group && (
+          <ConfirmButton
+            action={deleteAssessment.bind(null, a.id)}
+            message={`Unassign "${a.title}" from "${a.group.name}"? Student submissions for this ${noun} in this group will also be deleted. Your library is not affected.`}
+            className="btn-secondary px-3 py-1.5 text-red-700"
+          >
+            Unassign from group
+          </ConfirmButton>
+        )}
       </div>
 
       {a.group && (
@@ -64,7 +87,16 @@ export default async function AssessmentAdmin({ params }: { params: { id: string
         <section className="card space-y-3">
           <h2 className="text-lg font-semibold">Assign to groups</h2>
           <p className="text-sm text-slate-600">Students only see this once it is assigned. Each group gets its own copy with its own dates, attempts and results, so later edits here don't change copies already assigned.</p>
-          {groups.length === 0 ? <p className="text-sm">Create a group first.</p> : <AssignForm fixedTemplateIds={[a.id]} groups={groups.map((g) => ({ id: g.id, label: g.name }))} submitLabel="Assign" />}
+          <AssignedGroups title={a.title} assigned={assigned} />
+          {groups.length === 0 ? (
+            <p className="text-sm">Create a group first.</p>
+          ) : (
+            <AssignForm
+              fixedTemplateIds={[a.id]}
+              groups={groups.map((g) => ({ id: g.id, label: g.name, assigned: assignedIds.has(g.id) }))}
+              submitLabel="Assign"
+            />
+          )}
         </section>
       )}
 

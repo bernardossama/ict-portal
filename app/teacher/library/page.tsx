@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { Trash2 } from "lucide-react";
 import { deleteAssessment, deleteMaterial, setMaterialGroups } from "@/app/actions";
+import AssignedGroups from "@/components/AssignedGroups";
 import AssignForm from "@/components/AssignForm";
 import ConfirmButton from "@/components/ConfirmButton";
 import CreateAssessmentForm from "@/components/CreateAssessmentForm";
 import UploadMaterial from "@/components/UploadMaterial";
 import { Empty, PageHeader, Tabs } from "@/components/ui";
+import { assignedGroupsForTemplate } from "@/lib/assessments";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
 
@@ -82,38 +84,59 @@ async function MaterialsTab({ teacherId, groups }: { teacherId: string; groups: 
 }
 
 async function AssessmentsTab({ teacherId, groups, kind }: { teacherId: string; groups: { id: string; name: string }[]; kind: "PRACTICE" | "TEST" }) {
-  const items = await prisma.assessment.findMany({
-    where: { ownerId: teacherId, groupId: null, kind },
-    include: { _count: { select: { questions: true } } },
-    orderBy: { createdAt: "desc" },
-  });
+  const [items, groupCopies] = await Promise.all([
+    prisma.assessment.findMany({
+      where: { ownerId: teacherId, groupId: null, kind },
+      include: { _count: { select: { questions: true } } },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.assessment.findMany({
+      where: { ownerId: teacherId, groupId: { not: null }, kind },
+      select: { id: true, groupId: true, templateId: true, kind: true, title: true },
+    }),
+  ]);
   const noun = kind === "TEST" ? "exam" : "practice set";
   return (
     <div className="space-y-4">
       {items.length === 0 && <Empty>No {noun}s in your library yet.</Empty>}
       <ul className="space-y-2">
-        {items.map((a) => (
-          <li key={a.id} className="card space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <Link href={`/teacher/assessments/${a.id}`} className="font-medium underline">{a.title}</Link>
-                <div className="text-sm text-slate-600">{a._count.questions} questions</div>
+        {items.map((a) => {
+          const assigned = assignedGroupsForTemplate(a, groups, groupCopies);
+          const assignedIds = new Set(assigned.map((g) => g.groupId));
+          return (
+            <li key={a.id} className="card space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <Link href={`/teacher/assessments/${a.id}`} className="font-medium underline">{a.title}</Link>
+                  <div className="text-sm text-slate-600">
+                    {a._count.questions} questions · Assigned to {assigned.length} {assigned.length === 1 ? "group" : "groups"}
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <Link href={`/teacher/assessments/${a.id}`} className="btn-secondary px-3 py-1.5">Edit questions</Link>
+                  <ConfirmButton action={deleteAssessment.bind(null, a.id)} message={`Delete "${a.title}" from your library? Copies already assigned to groups are kept.`} className="btn-secondary gap-1 px-3 py-1.5 text-red-700">
+                    <Trash2 size={16} /> Delete
+                  </ConfirmButton>
+                </div>
               </div>
-              <div className="flex gap-2">
-                <Link href={`/teacher/assessments/${a.id}`} className="btn-secondary px-3 py-1.5">Edit questions</Link>
-                <ConfirmButton action={deleteAssessment.bind(null, a.id)} message={`Delete "${a.title}" from your library? Copies already assigned to groups are kept.`} className="btn-secondary gap-1 px-3 py-1.5 text-red-700">
-                  <Trash2 size={16} /> Delete
-                </ConfirmButton>
-              </div>
-            </div>
-            <details>
-              <summary className="cursor-pointer text-sm font-medium text-accent-dark">Assign to groups</summary>
-              <div className="mt-3">
-                {groups.length === 0 ? <p className="text-sm text-slate-600">Create a group first.</p> : <AssignForm fixedTemplateIds={[a.id]} groups={groups.map((g) => ({ id: g.id, label: g.name }))} submitLabel="Assign" />}
-              </div>
-            </details>
-          </li>
-        ))}
+              <details>
+                <summary className="cursor-pointer text-sm font-medium text-accent-dark">Assign to groups</summary>
+                <div className="mt-3 space-y-4">
+                  <AssignedGroups title={a.title} assigned={assigned} />
+                  {groups.length === 0 ? (
+                    <p className="text-sm text-slate-600">Create a group first.</p>
+                  ) : (
+                    <AssignForm
+                      fixedTemplateIds={[a.id]}
+                      groups={groups.map((g) => ({ id: g.id, label: g.name, assigned: assignedIds.has(g.id) }))}
+                      submitLabel="Assign"
+                    />
+                  )}
+                </div>
+              </details>
+            </li>
+          );
+        })}
       </ul>
       <CreateAssessmentForm kind={kind} />
     </div>

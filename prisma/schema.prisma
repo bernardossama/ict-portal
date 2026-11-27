@@ -130,6 +130,7 @@ model Assessment {
   id          String       @id @default(cuid())
   ownerId     String
   groupId     String?
+  templateId  String?
   kind        Kind
   title       String
   releaseAt   DateTime
@@ -138,8 +139,12 @@ model Assessment {
   createdAt   DateTime     @default(now())
   owner       User         @relation("AssessmentOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   group       Group?       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  template    Assessment?  @relation("TemplateCopies", fields: [templateId], references: [id], onDelete: SetNull)
+  copies      Assessment[] @relation("TemplateCopies")
   questions   Question[]
   submissions Submission[]
+
+  @@index([templateId])
 }
 
 model Question {

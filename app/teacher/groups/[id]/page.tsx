@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Pencil } from "lucide-react";
-import { linkMaterials, unlinkMaterial } from "@/app/actions";
+import { linkMaterials, unassignAssessment, unlinkMaterial } from "@/app/actions";
 import AssignForm from "@/components/AssignForm";
 import ConfirmButton from "@/components/ConfirmButton";
 import CreateAssessmentForm from "@/components/CreateAssessmentForm";
@@ -9,6 +9,7 @@ import LocalTime from "@/components/LocalTime";
 import ShareCode from "@/components/ShareCode";
 import UploadMaterial from "@/components/UploadMaterial";
 import { Empty, PageHeader, Progress, StatCard, Tabs } from "@/components/ui";
+import { isAssignedCopy } from "@/lib/assessments";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
 import { assessmentStats, bestMap, fmtPct, groupSummary, type AStat } from "@/lib/stats";
@@ -22,6 +23,7 @@ const TABS = [
 ];
 
 function AssessmentCard({ a }: { a: AStat }) {
+  const noun = a.kind === "TEST" ? "exam" : "practice set";
   return (
     <div className="card space-y-2">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -32,7 +34,16 @@ function AssessmentCard({ a }: { a: AStat }) {
             {a.pending > 0 && <span className="ml-2 text-amber-700">{a.pending} to mark</span>}
           </p>
         </div>
-        <Link href={`/teacher/assessments/${a.id}`} className="btn-secondary px-3 py-1.5">Open</Link>
+        <div className="flex items-center gap-2">
+          <Link href={`/teacher/assessments/${a.id}`} className="btn-secondary px-3 py-1.5">Open</Link>
+          <ConfirmButton
+            action={unassignAssessment.bind(null, a.id)}
+            message={`Unassign "${a.title}" from this group? Any student submissions for this ${noun} in this group will be deleted. Your library is not affected.`}
+            className="btn-secondary px-3 py-1.5 text-red-700"
+          >
+            Unassign
+          </ConfirmButton>
+        </div>
       </div>
       <Progress value={a.members ? (a.completed / a.members) * 100 : 0} label={`${a.title} completion`} />
       <p className="text-xs text-slate-500">
@@ -98,11 +109,17 @@ function AssessmentTab({ d, groupId, kind, list }: { d: Awaited<ReturnType<typeo
 // "Create new" and "Add from library" panels (async because the library list comes from the database).
 async function LibraryAdd({ groupId, kind, noun }: { groupId: string; kind: "PRACTICE" | "TEST"; noun: string }) {
   const user = await requireUser("TEACHER");
-  const lib = await prisma.assessment.findMany({
-    where: { ownerId: user.id, groupId: null, kind },
-    include: { _count: { select: { questions: true } } },
-    orderBy: { createdAt: "desc" },
-  });
+  const [lib, existing] = await Promise.all([
+    prisma.assessment.findMany({
+      where: { ownerId: user.id, groupId: null, kind },
+      include: { _count: { select: { questions: true } } },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.assessment.findMany({
+      where: { ownerId: user.id, groupId, kind },
+      select: { templateId: true, kind: true, title: true },
+    }),
+  ]);
   return (
     <div className="space-y-3">
       <details className="card">
@@ -117,7 +134,15 @@ async function LibraryAdd({ groupId, kind, noun }: { groupId: string; kind: "PRA
               Your library has no {noun}s yet. <Link href={`/teacher/library?tab=${kind === "TEST" ? "exams" : "practice"}`} className="text-accent underline">Add some in the Library</Link>.
             </p>
           ) : (
-            <AssignForm templates={lib.map((t) => ({ id: t.id, label: `${t.title} (${t._count.questions} questions)` }))} fixedGroupIds={[groupId]} submitLabel="Add to group" />
+            <AssignForm
+              templates={lib.map((t) => ({
+                id: t.id,
+                label: `${t.title} (${t._count.questions} questions)`,
+                assigned: existing.some((e) => isAssignedCopy(e, t)),
+              }))}
+              fixedGroupIds={[groupId]}
+              submitLabel="Add to group"
+            />
           )}
         </div>
       </details>

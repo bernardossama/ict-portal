@@ -4,6 +4,7 @@ import { del } from "@vercel/blob";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { isAssignedCopy } from "@/lib/assessments";
 import { requireUser } from "@/lib/session";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -196,10 +197,10 @@ export async function createLibraryAssessment(fd: FormData): Promise<{ error: st
 }
 
 // Copies library items into groups. Each copy has its own dates, attempts and results.
-export async function assignAssessments(fd: FormData): Promise<{ error?: string; created?: number }> {
+export async function assignAssessments(fd: FormData): Promise<{ error?: string; created?: number; skipped?: number }> {
   const user = await requireUser("TEACHER");
-  const templateIds = fd.getAll("templateIds").map(String);
-  const groupIds = fd.getAll("groupIds").map(String);
+  const templateIds = [...new Set(fd.getAll("templateIds").map(String).filter(Boolean))];
+  const groupIds = [...new Set(fd.getAll("groupIds").map(String).filter(Boolean))];
   if (!templateIds.length) return { error: "Choose at least one item" };
   if (!groupIds.length) return { error: "Choose at least one group" };
   const releaseAt = new Date(String(fd.get("releaseAt")));
@@ -208,19 +209,29 @@ export async function assignAssessments(fd: FormData): Promise<{ error?: string;
   if (deadlineAt <= releaseAt) return { error: "The deadline must be after the opening time" };
   const maxAttempts = clampAttempts(fd.get("maxAttempts"));
 
-  const [templates, groups] = await Promise.all([
+  const [templates, groups, existing] = await Promise.all([
     prisma.assessment.findMany({ where: { id: { in: templateIds }, ownerId: user.id, groupId: null }, include: { questions: { orderBy: { position: "asc" } } } }),
     prisma.group.findMany({ where: { id: { in: groupIds }, teacherId: user.id }, select: { id: true } }),
+    prisma.assessment.findMany({
+      where: { ownerId: user.id, groupId: { in: groupIds } },
+      select: { groupId: true, templateId: true, kind: true, title: true },
+    }),
   ]);
   if (!templates.length || !groups.length) return { error: "Nothing to assign" };
 
   let created = 0;
+  let skipped = 0;
   for (const g of groups) {
     for (const t of templates) {
+      if (existing.some((e) => e.groupId === g.id && isAssignedCopy(e, t))) {
+        skipped++;
+        continue;
+      }
       await prisma.assessment.create({
         data: {
           ownerId: user.id,
           groupId: g.id,
+          templateId: t.id,
           kind: t.kind,
           title: t.title,
           releaseAt,
@@ -229,11 +240,29 @@ export async function assignAssessments(fd: FormData): Promise<{ error?: string;
           questions: { create: t.questions.map((q) => ({ type: q.type, prompt: q.prompt, data: q.data as any, points: q.points, position: q.position })) },
         },
       });
+      existing.push({ groupId: g.id, templateId: t.id, kind: t.kind, title: t.title });
       created++;
     }
   }
+  if (created === 0) {
+    return {
+      error:
+        templates.length === 1 && groups.length === 1
+          ? `This ${templates[0].kind === "TEST" ? "exam" : "practice set"} is already assigned to the selected group`
+          : "All selected items are already assigned to the chosen groups",
+    };
+  }
   refresh();
-  return { created };
+  return { created, skipped };
+}
+
+// Removes a group-assigned exam or practice set (and its group submissions), keeping any library template intact.
+export async function unassignAssessment(id: string) {
+  const user = await requireUser("TEACHER");
+  const a = await prisma.assessment.findFirst({ where: { id, ownerId: user.id, groupId: { not: null } } });
+  if (!a) return;
+  await prisma.assessment.delete({ where: { id: a.id } });
+  refresh();
 }
 
 export async function updateMaxAttempts(id: string, fd: FormData) {
